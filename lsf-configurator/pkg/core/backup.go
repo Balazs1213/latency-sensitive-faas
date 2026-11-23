@@ -71,11 +71,12 @@ func sortedNodes(layout Layout) []string {
 }
 
 // followNodeAvailability moves the apps off unavailable nodes to a backup layout and back once the nodes are
-// available again (not during a cooldown), and keeps the warm backups of the active layout, once per metric window;
-// only with a backup layout mode
+// available again (not during a cooldown), and keeps the warm backups of the active layout; only with a backup
+// layout mode. The nodes are checked once per metric window, or in every tick with fast failover, which also lets
+// the switch to the backup layout skip the cooldown: a lost node is no load change that the cooldown should damp.
 func (c *latencyController) followNodeAvailability(apps []*FunctionApp) {
 	now := time.Now()
-	if c.backupLayout == BackupOff || now.Sub(c.lastNodeCheck) < c.metricWindow {
+	if c.backupLayout == BackupOff || now.Sub(c.lastNodeCheck) < c.nodeCheckInterval() {
 		return
 	}
 	c.lastNodeCheck = now
@@ -91,20 +92,27 @@ func (c *latencyController) followNodeAvailability(apps []*FunctionApp) {
 		}
 		original, isBackup := backedUpLayout(app.ActiveLayoutKey)
 		lost := !isBackup && usesUnavailableNode(app.LayoutCandidates[app.ActiveLayoutKey], available)
-		if !isBackup && !lost {
+		switch {
+		case !isBackup && !lost:
 			// Not a switch, so also in the cooldown: keeps the warm backups ready
 			c.ensureWarmBackups(app, available)
-			continue
-		}
-		if c.inCooldown(app.Id) {
-			continue
-		}
-		if isBackup {
-			c.returnFromBackup(app, original, available)
-		} else {
+		case isBackup:
+			if !c.inCooldown(app.Id) {
+				c.returnFromBackup(app, original, available)
+			}
+		case c.fastFailover || !c.inCooldown(app.Id):
 			c.switchToBackup(app, available)
 		}
 	}
+}
+
+// nodeCheckInterval is how often the node availability is read: in every tick with fast failover, else once per
+// metric window
+func (c *latencyController) nodeCheckInterval() time.Duration {
+	if c.fastFailover {
+		return 0
+	}
+	return c.metricWindow
 }
 
 // switchToBackup adds the backup of the active layout as a layout candidate and switches to it: its deployments

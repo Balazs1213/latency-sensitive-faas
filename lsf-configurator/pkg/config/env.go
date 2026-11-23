@@ -75,6 +75,9 @@ type Configuration struct {
 	SparePods string `env:"SPARE_PODS" default:"off"`
 	// Number of spare pods per composition that gets them
 	SparePodCount int `env:"SPARE_POD_COUNT" default:"1"`
+	// Fast failover on a node loss: the node availability is checked in every control tick instead of once per
+	// metric window, and the switch to the backup layout does not wait for the cooldown of a preceding switch
+	FastFailover bool `env:"FAST_FAILOVER" default:"false"`
 }
 
 // Init loads the .env file if there is one and fills a Configuration from the environment. It exits the process

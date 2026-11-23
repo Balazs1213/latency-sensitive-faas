@@ -1,6 +1,9 @@
 package core
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestBackupKey(t *testing.T) {
 	key := backupKey("large")
@@ -50,5 +53,17 @@ func TestRelocateLayoutWithoutFreeNode(t *testing.T) {
 	layout := Layout{"node-a": detectComposition(), "node-b": fusedComposition()}
 	if backup := relocateLayout(layout, map[string]bool{"node-a": true, "node-b": false}); backup != nil {
 		t.Errorf("want no backup, got %v", backup)
+	}
+}
+
+// The nodes are checked once per metric window, or in every tick with fast failover
+func TestNodeCheckInterval(t *testing.T) {
+	c := &latencyController{metricWindow: 15 * time.Second}
+	if got := c.nodeCheckInterval(); got != 15*time.Second {
+		t.Errorf("without fast failover: got %v, want 15s", got)
+	}
+	c.fastFailover = true
+	if got := c.nodeCheckInterval(); got != 0 {
+		t.Errorf("with fast failover: got %v, want 0 (every tick)", got)
 	}
 }
